@@ -23,16 +23,17 @@
     </section>
 
     <section class="px-2 md:px-8 lg:px-0">
-      <NuxtLink to="/heatmap" class="home-card relative mb-12 overflow-hidden">
+      <a href="https://activities.tripper.press" target="_blank" rel="noopener noreferrer"
+        class="home-card relative mb-12 overflow-hidden">
         <div class="relative z-[1] p-4 lg:p-6 md:pr-[48%]">
           <div class="text-lg pb-2 md:text-base text-zinc-500 dark:text-dtext/70 mt-1">Runs in {{ currentYear }}</div>
           <div class="flex items-end gap-6 md:gap-10">
             <div>
-              <div class="text-4xl md:text-5xl font-bold text-text dark:text-dtext italic"><CountUp
+              <div class="text-4xl md:text-5xl font-bold text-text dark:text-dtext"><OdometerNumber
                   :value="currentYearStats?.count ?? 0" /> <span class="text-xl md:text-2xl">runs</span></div>
             </div>
             <div>
-              <div class="text-4xl md:text-5xl font-bold text-main italic"><CountUp
+              <div class="text-4xl md:text-5xl font-bold text-main"><OdometerNumber
                   :value="currentYearStats?.distance ?? 0" :decimals="1" /> <span
                   class="text-xl md:text-2xl">km</span></div>
             </div>
@@ -44,7 +45,7 @@
           <img class="dark:hidden w-full h-full object-cover object-left" src="/images/running-page.png"
             alt="Running heatmap" />
         </div>
-      </NuxtLink>
+      </a>
       <div ref="feedElement" class="flex flex-col gap-8">
         <div v-if="isFeedLoading" class="py-10 text-center text-sm text-zinc-400 dark:text-dtext/60">
           正在加载内容…
@@ -110,7 +111,33 @@ type HomeItem = HomePostItem | HomeQuoteItem
 
 const PAGE_SIZE = 16
 
-const currentYear = new Date().getFullYear()
+// 当前年份在跨年或页面长时间停留后自动切换，并触发重新获取对应年份的数据
+const currentYear = ref(new Date().getFullYear())
+let yearTimer: ReturnType<typeof setTimeout> | undefined
+
+function syncCurrentYear() {
+  const now = new Date()
+  currentYear.value = now.getFullYear()
+  if (yearTimer) clearTimeout(yearTimer)
+  const nextYearAt = new Date(now.getFullYear() + 1, 0, 1).getTime()
+  yearTimer = setTimeout(syncCurrentYear, Math.max(1000, nextYearAt - now.getTime()))
+}
+
+function handleYearVisibilityChange() {
+  if (document.visibilityState === 'visible') syncCurrentYear()
+}
+
+onMounted(() => {
+  syncCurrentYear()
+  document.addEventListener('visibilitychange', handleYearVisibilityChange)
+  window.addEventListener('focus', handleYearVisibilityChange)
+})
+
+onBeforeUnmount(() => {
+  if (yearTimer) clearTimeout(yearTimer)
+  document.removeEventListener('visibilitychange', handleYearVisibilityChange)
+  window.removeEventListener('focus', handleYearVisibilityChange)
+})
 
 useHead({
   title: 'Tripper Press - Take Photo, Think Seriously',
@@ -193,45 +220,17 @@ async function goToPage(page: number) {
   feedElement.value?.scrollIntoView({ behavior: 'smooth', block: 'start' })
 }
 
-interface RunningStatsJson {
-  summary?: {
-    totalCount?: number
-    totalDistance?: number
-  }
-  years?: Record<string, {
-    count?: number
-    distance?: number
-  }>
+interface RunningYearStats {
+  year: number
+  count: number
+  distance: number
 }
 
-const { data: runningJson } = await useAsyncData('home-running-stats', async () => {
-  try {
-    return await $fetch<RunningStatsJson>('/GeoJson/running.json')
-  } catch {
-    return undefined
-  }
-})
-
-const currentYearStats = computed(() => {
-  const year = runningJson.value?.years?.[String(currentYear)]
-  if (year?.count != null && year?.distance != null) {
-    return {
-      count: year.count,
-      distance: Number(year.distance),
-    }
-  }
-  return null
-})
-
-const totalStats = computed(() => {
-  const summary = runningJson.value?.summary
-  if (summary?.totalCount != null && summary?.totalDistance != null) {
-    return {
-      count: summary.totalCount,
-      distance: Number(summary.totalDistance).toFixed(1),
-    }
-  }
-  return null
+const { data: currentYearStats } = useFetch<RunningYearStats>('/api/activities', {
+  query: { year: currentYear },
+  server: false,
+  watch: [currentYear],
+  default: () => null,
 })
 </script>
 
